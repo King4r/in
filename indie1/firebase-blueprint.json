@@ -1,0 +1,1104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe Indie member profile (strictly free of PII like email or phone).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "avatarId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "primaryDevice": {
+          "type": "string",
+          "enum": ["PC", "Mobile", "Both"]
+        },
+        "interests": {
+          "type": "array",
+          "description": "Up to 12 selected gaming interest labels."
+        },
+        "roles": {
+          "type": "array",
+          "description": "Account modes chosen by user: player, developer (Developer / Creator), or both."
+        },
+        "mascotWelcomeSeen": {
+          "type": "boolean"
+        },
+        "dmNotificationsEnabled": {
+          "type": "boolean"
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "restricted", "suspended"]
+        },
+        "messagingRestrictedUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "warningCount": {
+          "type": "integer"
+        },
+        "moderationNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "displayName",
+        "bio",
+        "avatarId",
+        "photoUrl",
+        "primaryDevice",
+        "interests",
+        "roles",
+        "mascotWelcomeSeen",
+        "completedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-checked administrator authorization record with role and suspension status (readable only by the admin themselves and authorized admins).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "moderator", "assistant"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "label", "addedBy", "createdAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Expiring owner-issued administrator invitation requiring email verification and acceptance before access is granted.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "moderator", "assistant"]
+        },
+        "token": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "revoked"]
+        },
+        "invitedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invitedByName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "acceptedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "label",
+        "role",
+        "token",
+        "status",
+        "invitedBy",
+        "invitedByName",
+        "acceptedBy",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminActivityEntry": {
+      "title": "AdminActivityEntry",
+      "description": "Append-only immutable audit log of administrative actions across invitations, roles, and game reviews.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["owner", "moderator", "assistant", "invitee"]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "invite_created",
+            "invite_accepted",
+            "invite_revoked",
+            "admin_granted",
+            "admin_role_changed",
+            "admin_suspended",
+            "admin_restored",
+            "admin_removed",
+            "game_approved",
+            "game_rejected",
+            "game_changes_requested",
+            "game_under_review",
+            "game_flagged",
+            "game_recommended",
+            "game_notes_updated",
+            "report_flagged",
+            "report_dismissed",
+            "user_warned",
+            "user_restricted",
+            "user_suspended",
+            "user_restored",
+            "dictionary_term_added",
+            "dictionary_term_updated",
+            "dictionary_term_deleted"
+          ]
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["admin", "invite", "game", "report", "user", "dictionary"]
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "actorId",
+        "actorName",
+        "actorRole",
+        "action",
+        "targetType",
+        "targetId",
+        "targetLabel",
+        "details",
+        "createdAt"
+      ]
+    },
+    "IndieGame": {
+      "title": "IndieGame",
+      "description": "A real indie PC or mobile game submitted by a Developer / Creator and reviewed by Indie administrators before public publication.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "studio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "studioLocation": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["PC", "Mobile", "Cross-Platform"]
+        },
+        "platformDetail": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "releaseWindow": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["Prototype", "Playable Demo", "Closed Beta", "Early Access", "Released"]
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "coverAlt": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 4000
+        },
+        "installInstructions": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "systemRequirements": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "importantNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "screenshots": {
+          "type": "array",
+          "description": "Up to 4 screenshot URLs or compressed image data URLs."
+        },
+        "links": {
+          "type": "array",
+          "description": "Up to 6 download or play link objects."
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["draft", "pending", "under_review", "changes_requested", "approved", "rejected"]
+        },
+        "submittedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reviewedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "checklist": {
+          "type": "object",
+          "description": "Admin verification checklist map (keys -> passed | failed | na)."
+        },
+        "flagged": {
+          "type": "boolean"
+        },
+        "flagReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "internalNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "recommendation": {
+          "type": "string",
+          "enum": ["", "approve", "reject", "changes"]
+        },
+        "recommendedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recommendedByName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "recommendedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "commentsCount": {
+          "type": "integer"
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerUsername",
+        "title",
+        "studio",
+        "studioLocation",
+        "genre",
+        "platform",
+        "platformDetail",
+        "releaseWindow",
+        "stage",
+        "version",
+        "coverImage",
+        "coverAlt",
+        "tagline",
+        "description",
+        "installInstructions",
+        "systemRequirements",
+        "importantNotes",
+        "screenshots",
+        "links",
+        "verificationStatus",
+        "submittedAt",
+        "reviewedAt",
+        "reviewedBy",
+        "reviewedByName",
+        "reviewNotes",
+        "checklist",
+        "commentsCount",
+        "likesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameLike": {
+      "title": "GameLike",
+      "description": "Marker document indicating a user liked an approved game.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "gameId", "createdAt"]
+    },
+    "GameComment": {
+      "title": "GameComment",
+      "description": "Comment on a published game page.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorHandle": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": ["Player", "Developer"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "gameId", "authorId", "authorHandle", "authorRole", "text", "createdAt"]
+    },
+    "ReviewHistoryEntry": {
+      "title": "ReviewHistoryEntry",
+      "description": "Append-only immutable audit log of administrative game review actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["draft", "pending", "under_review", "changes_requested", "approved", "rejected"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["draft", "pending", "under_review", "changes_requested", "approved", "rejected"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["approved", "rejected", "changes_requested", "under_review"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "checklist": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "gameId",
+        "gameTitle",
+        "ownerId",
+        "adminId",
+        "adminName",
+        "previousStatus",
+        "newStatus",
+        "action",
+        "notes",
+        "checklist",
+        "createdAt"
+      ]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app Blip notification delivered to a creator by authorized Indie administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "game_approved",
+            "game_rejected",
+            "changes_requested",
+            "game_under_review",
+            "new_message",
+            "moderation_warning"
+          ]
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "conversationId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderUsername": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["blip"]
+        },
+        "actionLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "actionTarget": {
+          "type": "string",
+          "enum": ["view_game", "view_submission", "edit_game", "open_conversation", "none"]
+        },
+        "feedback": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "dedupeKey": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "type",
+        "gameId",
+        "gameTitle",
+        "title",
+        "message",
+        "read",
+        "createdAt"
+      ]
+    },
+    "GameplayClip": {
+      "title": "GameplayClip",
+      "description": "Gameplay moment or snapshot posted by a registered Indie member.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "creatorHandle": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "creatorRole": {
+          "type": "string",
+          "enum": ["Player", "Developer / Creator"]
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["PC", "Mobile", "Cross-Platform"]
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "videoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "gameId",
+        "gameTitle",
+        "authorId",
+        "title",
+        "creatorHandle",
+        "creatorRole",
+        "platform",
+        "image",
+        "caption",
+        "likesCount",
+        "createdAt"
+      ]
+    },
+    "ClipLike": {
+      "title": "ClipLike",
+      "description": "Marker document indicating a user liked a gameplay clip.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clipId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "clipId", "createdAt"]
+    },
+    "SavedGame": {
+      "title": "SavedGame",
+      "description": "Bookmark linking a user to an approved game on their shelf.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "gameId", "createdAt"]
+    },
+    "FollowedStudio": {
+      "title": "FollowedStudio",
+      "description": "Studio followed by a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studioId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studioName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "studioId", "studioName", "createdAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Directional user block record preventing direct messages and new conversations.",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUsername": { "type": "string", "maxLength": 40 },
+        "blockedDisplayName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedUid", "blockedUsername", "blockedDisplayName", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1:1 direct messaging thread accessible solely to its two participants.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array", "description": "Sorted list of exactly 2 participant UIDs." },
+        "participantAId": { "type": "string", "maxLength": 128 },
+        "participantBId": { "type": "string", "maxLength": 128 },
+        "participantAName": { "type": "string", "maxLength": 60 },
+        "participantBName": { "type": "string", "maxLength": 60 },
+        "participantAUsername": { "type": "string", "maxLength": 40 },
+        "participantBUsername": { "type": "string", "maxLength": 40 },
+        "participantAAvatarId": { "type": "string", "maxLength": 40 },
+        "participantBAvatarId": { "type": "string", "maxLength": 40 },
+        "participantAPhotoUrl": { "type": "string", "maxLength": 160000 },
+        "participantBPhotoUrl": { "type": "string", "maxLength": 160000 },
+        "lastMessageText": { "type": "string", "maxLength": 240 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadCountA": { "type": "integer" },
+        "unreadCountB": { "type": "integer" },
+        "lastReadAtA": { "type": "string", "maxLength": 64 },
+        "lastReadAtB": { "type": "string", "maxLength": 64 },
+        "deletedByA": { "type": "boolean" },
+        "deletedByB": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "participantIds", "participantAId", "participantBId",
+        "participantAName", "participantBName", "participantAUsername", "participantBUsername",
+        "participantAAvatarId", "participantBAvatarId", "participantAPhotoUrl", "participantBPhotoUrl",
+        "lastMessageText", "lastMessageSenderId", "lastMessageAt",
+        "unreadCountA", "unreadCountB", "lastReadAtA", "lastReadAtB",
+        "deletedByA", "deletedByB", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual moderated message inside a private 1:1 conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "moderationChecked": { "type": "boolean" },
+        "readAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "conversationId", "senderId", "recipientId",
+        "text", "status", "moderationChecked", "readAt", "createdAt"
+      ]
+    },
+    "ModerationEvent": {
+      "title": "ModerationEvent",
+      "description": "Admin-only immutable log of blocked language and rate-limit moderation events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 40 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["profanity", "insult", "slur", "harassment", "threat", "spam"] },
+        "severity": { "type": "string", "enum": ["mild", "severe"] },
+        "eventCode": { "type": "string", "maxLength": 64 },
+        "actionTaken": { "type": "string", "enum": ["blocked", "rate_limited"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "conversationId", "category", "severity", "eventCode", "actionTaken", "createdAt"]
+    },
+    "ModerationDictionaryTerm": {
+      "title": "ModerationDictionaryTerm",
+      "description": "Admin-only configurable prohibited term synced to the server moderation filter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "term": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["profanity", "insult", "slur", "harassment", "threat", "spam"] },
+        "severity": { "type": "string", "enum": ["mild", "severe"] },
+        "matchMode": { "type": "string", "enum": ["word", "phrase"] },
+        "enabled": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "addedByName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "term", "category", "severity", "matchMode", "enabled", "addedBy", "addedByName", "createdAt", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User-submitted message or account report entering the Indie moderation queue.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUsername": { "type": "string", "maxLength": 40 },
+        "targetUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUsername": { "type": "string", "maxLength": 40 },
+        "reportType": { "type": "string", "enum": ["message", "user"] },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "reportedMessageText": { "type": "string", "maxLength": 1000 },
+        "reportedMessageSentAt": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "assistantFlagged": { "type": "boolean" },
+        "assistantNotes": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 60 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "actionTaken": { "type": "string", "enum": ["", "dismissed", "warned", "restricted_24h", "restricted_7d", "suspended", "restored"] },
+        "resolutionNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "reporterId", "reporterUsername", "targetUserId", "targetUsername",
+        "reportType", "conversationId", "messageId", "reportedMessageText", "reportedMessageSentAt",
+        "reason", "details", "status", "assistantFlagged", "assistantNotes",
+        "reviewedBy", "reviewedByName", "reviewedAt", "actionTaken", "resolutionNotes",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe Indie member profiles (no PII stored). Verified users can search profiles for messaging."
+    },
+    "/users/{userId}/savedGames/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGame" },
+      "description": "Games bookmarked to a user's personal shelf."
+    },
+    "/users/{userId}/followedStudios/{studioId}": {
+      "schema": { "$ref": "#/entities/FollowedStudio" },
+      "description": "Studios followed by a user."
+    },
+    "/users/{userId}/blocks/{blockedUid}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Owner-managed user block list preventing direct messaging in either direction."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Recipient-only Blip notifications for game reviews, direct messages, and moderation notices."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private 1:1 conversations accessible only to participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Moderated direct messages inside a conversation."
+    },
+    "/moderationEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ModerationEvent" },
+      "description": "Immutable admin-only log of blocked message and rate-limit events."
+    },
+    "/moderationDictionary/{termId}": {
+      "schema": { "$ref": "#/entities/ModerationDictionaryTerm" },
+      "description": "Admin-only prohibited terms dictionary synced to the server moderation engine."
+    },
+    "/moderationReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Message and user safety reports entering the admin moderation queue."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized administrator registry with role (owner, moderator, assistant) and active/suspended status."
+    },
+    "/adminInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Expiring administrator invitations with secure tokens verified before granting access."
+    },
+    "/adminActivity/{activityId}": {
+      "schema": { "$ref": "#/entities/AdminActivityEntry" },
+      "description": "Append-only immutable audit log of all administrator management, review, and moderation actions."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/IndieGame" },
+      "description": "Game submissions and approved public listings with role-enforced verification workflow."
+    },
+    "/games/{gameId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/GameLike" },
+      "description": "Per-user game like markers synced atomically with likesCount."
+    },
+    "/games/{gameId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/GameComment" },
+      "description": "Player and developer comments on approved game pages."
+    },
+    "/reviewHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/ReviewHistoryEntry" },
+      "description": "Append-only immutable audit log of game review decisions."
+    },
+    "/clips/{clipId}": {
+      "schema": { "$ref": "#/entities/GameplayClip" },
+      "description": "Gameplay moments shared by registered Indie members."
+    },
+    "/clips/{clipId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/ClipLike" },
+      "description": "Per-user clip like markers synced atomically with clip likesCount."
+    }
+  }
+}

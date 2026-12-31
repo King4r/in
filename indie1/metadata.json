@@ -1,0 +1,6 @@
+{
+  "name": "indie",
+  "description": "Cross-platform indie game discovery platform for PC and mobile games. Discover upcoming worlds before everyone else.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

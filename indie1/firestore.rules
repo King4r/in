@@ -1,0 +1,1513 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all (Global Safety Net)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function authEmailLower() {
+      return isVerified() && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isBootstrappedOwner() {
+      return isVerified() &&
+        authEmailLower() in ['kevinmireku45@gmail.com', 'kvnmireku@gmail.com'];
+    }
+
+    function hasAdminDoc(uid) {
+      return exists(/databases/$(database)/documents/admins/$(uid));
+    }
+
+    function adminDoc(uid) {
+      return get(/databases/$(database)/documents/admins/$(uid)).data;
+    }
+
+    function adminDocStatus(data) {
+      return ('status' in data) ? data.status : 'active';
+    }
+
+    function adminDocRole(data) {
+      return ('role' in data) ? data.role : 'moderator';
+    }
+
+    function isActiveAdmin() {
+      return isBootstrappedOwner() || (
+        isVerified() &&
+        hasAdminDoc(request.auth.uid) &&
+        adminDocStatus(adminDoc(request.auth.uid)) == 'active'
+      );
+    }
+
+    function currentAdminRole() {
+      return isBootstrappedOwner()
+        ? 'owner'
+        : (isActiveAdmin() ? adminDocRole(adminDoc(request.auth.uid)) : 'none');
+    }
+
+    function canManageAdmins() {
+      return isBootstrappedOwner() || currentAdminRole() == 'owner';
+    }
+
+    function canDecideGames() {
+      return isBootstrappedOwner() || currentAdminRole() in ['owner', 'moderator'];
+    }
+
+    function canReviewGames() {
+      return isBootstrappedOwner() || currentAdminRole() in ['owner', 'moderator', 'assistant'];
+    }
+
+    function isAdmin() {
+      return isActiveAdmin();
+    }
+
+    function hasProfile(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isDeveloper(uid) {
+      return hasProfile(uid) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.roles.hasAny(['developer']);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidUsername(val) {
+      return val is string && val.size() >= 3 && val.size() <= 20 && val.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidEmail(val) {
+      return val is string &&
+        val.size() >= 5 &&
+        val.size() <= 120 &&
+        val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidImageString(val) {
+      return val is string && val.size() <= 160000 && (
+        val.size() == 0 ||
+        val.matches('^https?://.+') ||
+        val.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,.+') ||
+        val.matches('^/.+')
+      );
+    }
+
+    function isValidChecklist(val) {
+      return val is map &&
+        val.keys().hasOnly([
+          'info_complete',
+          'media_appropriate',
+          'description_clear',
+          'links_accessible',
+          'install_clear',
+          'platforms_accurate',
+          'safe_links',
+          'guidelines_ok',
+          'required_fields'
+        ]) &&
+        val.values().hasOnly(['passed', 'failed', 'na']);
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function userAccountStatus(data) {
+      return ('accountStatus' in data) ? data.accountStatus : 'active';
+    }
+
+    function isMessagingAllowed(uid) {
+      return hasProfile(uid) &&
+        userAccountStatus(get(/databases/$(database)/documents/users/$(uid)).data) == 'active' &&
+        (
+          !('messagingRestrictedUntil' in get(/databases/$(database)/documents/users/$(uid)).data) ||
+          get(/databases/$(database)/documents/users/$(uid)).data.messagingRestrictedUntil <= request.time
+        );
+    }
+
+    function isBlockedEitherWay(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blocks/$(uidB)) ||
+        exists(/databases/$(database)/documents/users/$(uidB)/blocks/$(uidA));
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'username', 'displayName', 'bio', 'avatarId', 'photoUrl',
+          'primaryDevice', 'interests', 'roles', 'mascotWelcomeSeen',
+          'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'bio', 'avatarId', 'photoUrl',
+          'primaryDevice', 'interests', 'roles', 'mascotWelcomeSeen',
+          'dmNotificationsEnabled', 'accountStatus', 'messagingRestrictedUntil',
+          'warningCount', 'moderationNotes',
+          'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        isValidUsername(data.username) &&
+        isValidString(data.displayName, 1, 40) &&
+        isValidOptionalString(data.bio, 200) &&
+        isValidString(data.avatarId, 1, 40) &&
+        isValidImageString(data.photoUrl) &&
+        data.primaryDevice in ['PC', 'Mobile', 'Both'] &&
+        data.interests is list &&
+        data.interests.size() >= 1 &&
+        data.interests.size() <= 12 &&
+        data.interests[0] is string &&
+        data.roles is list &&
+        data.roles.size() >= 1 &&
+        data.roles.size() <= 2 &&
+        data.roles.hasOnly(['player', 'developer']) &&
+        data.mascotWelcomeSeen is bool &&
+        (!('dmNotificationsEnabled' in data) || data.dmNotificationsEnabled is bool) &&
+        (!('accountStatus' in data) || data.accountStatus in ['active', 'restricted', 'suspended']) &&
+        (!('messagingRestrictedUntil' in data) || data.messagingRestrictedUntil is timestamp) &&
+        (!('warningCount' in data) || (data.warningCount is int && data.warningCount >= 0)) &&
+        (!('moderationNotes' in data) || isValidOptionalString(data.moderationNotes, 500)) &&
+        isValidString(data.completedAt, 1, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'label', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly([
+          'uid', 'label', 'email', 'role', 'status', 'inviteId',
+          'addedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == adminUid &&
+        isValidId(data.uid) &&
+        isValidString(data.label, 1, 60) &&
+        (!('email' in data) || isValidOptionalString(data.email, 120)) &&
+        (!('role' in data) || data.role in ['owner', 'moderator', 'assistant']) &&
+        (!('status' in data) || data.status in ['active', 'suspended']) &&
+        (!('inviteId' in data) || isValidOptionalString(data.inviteId, 128)) &&
+        isValidId(data.addedBy) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAdminInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'id', 'email', 'label', 'role', 'token', 'status',
+          'invitedBy', 'invitedByName', 'acceptedBy', 'expiresAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'email', 'label', 'role', 'token', 'status',
+          'invitedBy', 'invitedByName', 'acceptedBy', 'expiresAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == inviteId &&
+        isValidId(data.id) &&
+        isValidEmail(data.email) &&
+        data.email == data.email.lower() &&
+        isValidOptionalString(data.label, 60) &&
+        data.role in ['owner', 'moderator', 'assistant'] &&
+        isValidString(data.token, 16, 128) &&
+        data.token.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.status in ['pending', 'accepted', 'revoked'] &&
+        isValidId(data.invitedBy) &&
+        isValidString(data.invitedByName, 1, 60) &&
+        isValidOptionalString(data.acceptedBy, 128) &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminActivity(data, activityId) {
+      return data.keys().hasAll([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        data.id == activityId &&
+        isValidId(data.id) &&
+        isValidId(data.actorId) &&
+        isValidString(data.actorName, 1, 60) &&
+        data.actorRole in ['owner', 'moderator', 'assistant', 'invitee'] &&
+        data.action in [
+          'invite_created',
+          'invite_accepted',
+          'invite_revoked',
+          'admin_granted',
+          'admin_role_changed',
+          'admin_suspended',
+          'admin_restored',
+          'admin_removed',
+          'game_approved',
+          'game_rejected',
+          'game_changes_requested',
+          'game_under_review',
+          'game_flagged',
+          'game_recommended',
+          'game_notes_updated',
+          'report_flagged',
+          'report_dismissed',
+          'user_warned',
+          'user_restricted',
+          'user_suspended',
+          'user_restored',
+          'dictionary_term_added',
+          'dictionary_term_updated',
+          'dictionary_term_deleted'
+        ] &&
+        data.targetType in ['admin', 'invite', 'game', 'report', 'user', 'dictionary'] &&
+        isValidString(data.targetId, 1, 128) &&
+        isValidString(data.targetLabel, 1, 120) &&
+        isValidOptionalString(data.details, 1000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGame(data, gameId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerUsername', 'title', 'studio', 'studioLocation',
+          'genre', 'platform', 'platformDetail', 'releaseWindow', 'stage',
+          'version', 'coverImage', 'coverAlt', 'tagline', 'description',
+          'installInstructions', 'systemRequirements', 'importantNotes',
+          'screenshots', 'links', 'verificationStatus', 'submittedAt',
+          'reviewedAt', 'reviewedBy', 'reviewedByName', 'reviewNotes',
+          'checklist', 'commentsCount', 'likesCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerUsername', 'title', 'studio', 'studioLocation',
+          'genre', 'platform', 'platformDetail', 'releaseWindow', 'stage',
+          'version', 'coverImage', 'coverAlt', 'tagline', 'description',
+          'installInstructions', 'systemRequirements', 'importantNotes',
+          'screenshots', 'links', 'verificationStatus', 'submittedAt',
+          'reviewedAt', 'reviewedBy', 'reviewedByName', 'reviewNotes',
+          'checklist', 'flagged', 'flagReason', 'internalNotes',
+          'recommendation', 'recommendedBy', 'recommendedByName', 'recommendedAt',
+          'commentsCount', 'likesCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == gameId &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isValidUsername(data.ownerUsername) &&
+        isValidString(data.title, 2, 80) &&
+        isValidString(data.studio, 1, 60) &&
+        isValidOptionalString(data.studioLocation, 60) &&
+        isValidString(data.genre, 1, 40) &&
+        data.platform in ['PC', 'Mobile', 'Cross-Platform'] &&
+        isValidOptionalString(data.platformDetail, 80) &&
+        isValidOptionalString(data.releaseWindow, 40) &&
+        data.stage in ['Prototype', 'Playable Demo', 'Closed Beta', 'Early Access', 'Released'] &&
+        isValidOptionalString(data.version, 30) &&
+        isValidImageString(data.coverImage) &&
+        isValidOptionalString(data.coverAlt, 140) &&
+        isValidString(data.tagline, 1, 140) &&
+        isValidString(data.description, 15, 4000) &&
+        isValidOptionalString(data.installInstructions, 2000) &&
+        isValidOptionalString(data.systemRequirements, 1500) &&
+        isValidOptionalString(data.importantNotes, 1500) &&
+        data.screenshots is list &&
+        data.screenshots.size() <= 4 &&
+        (data.screenshots.size() == 0 || isValidImageString(data.screenshots[0])) &&
+        data.links is list &&
+        data.links.size() <= 6 &&
+        (data.links.size() == 0 || (
+          data.links[0] is map &&
+          data.links[0].keys().hasOnly(['id', 'label', 'url']) &&
+          data.links[0].url is string &&
+          data.links[0].url.matches('^https?://.+')
+        )) &&
+        data.verificationStatus in ['draft', 'pending', 'under_review', 'changes_requested', 'approved', 'rejected'] &&
+        isValidOptionalString(data.submittedAt, 64) &&
+        isValidOptionalString(data.reviewedAt, 64) &&
+        isValidOptionalString(data.reviewedBy, 128) &&
+        isValidOptionalString(data.reviewedByName, 40) &&
+        isValidOptionalString(data.reviewNotes, 1500) &&
+        isValidChecklist(data.checklist) &&
+        (!('flagged' in data) || data.flagged is bool) &&
+        (!('flagReason' in data) || isValidOptionalString(data.flagReason, 500)) &&
+        (!('internalNotes' in data) || isValidOptionalString(data.internalNotes, 1500)) &&
+        (!('recommendation' in data) || data.recommendation in ['', 'approve', 'reject', 'changes']) &&
+        (!('recommendedBy' in data) || isValidOptionalString(data.recommendedBy, 128)) &&
+        (!('recommendedByName' in data) || isValidOptionalString(data.recommendedByName, 40)) &&
+        (!('recommendedAt' in data) || isValidOptionalString(data.recommendedAt, 64)) &&
+        data.commentsCount is int &&
+        data.commentsCount >= 0 &&
+        data.likesCount is int &&
+        data.likesCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGameLike(data, userId, gameId) {
+      return data.keys().hasAll(['userId', 'gameId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'gameId', 'createdAt']) &&
+        data.userId == userId &&
+        data.gameId == gameId &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data, gameId, commentId) {
+      return data.keys().hasAll([
+          'id', 'gameId', 'authorId', 'authorHandle', 'authorRole', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'gameId', 'authorId', 'authorHandle', 'authorRole', 'text', 'createdAt'
+        ]) &&
+        data.id == commentId &&
+        data.gameId == gameId &&
+        isValidId(data.id) &&
+        isValidId(data.gameId) &&
+        isValidId(data.authorId) &&
+        isValidString(data.authorHandle, 2, 30) &&
+        data.authorRole in ['Player', 'Developer'] &&
+        isValidString(data.text, 1, 600) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReviewHistory(data, historyId) {
+      return data.keys().hasAll([
+          'id', 'gameId', 'gameTitle', 'ownerId', 'adminId', 'adminName',
+          'previousStatus', 'newStatus', 'action', 'notes', 'checklist', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'gameId', 'gameTitle', 'ownerId', 'adminId', 'adminName',
+          'previousStatus', 'newStatus', 'action', 'notes', 'checklist', 'createdAt'
+        ]) &&
+        data.id == historyId &&
+        isValidId(data.id) &&
+        isValidId(data.gameId) &&
+        isValidString(data.gameTitle, 1, 80) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.adminId) &&
+        isValidString(data.adminName, 1, 40) &&
+        data.previousStatus in ['draft', 'pending', 'under_review', 'changes_requested', 'approved', 'rejected'] &&
+        data.newStatus in ['draft', 'pending', 'under_review', 'changes_requested', 'approved', 'rejected'] &&
+        data.action in ['approved', 'rejected', 'changes_requested', 'under_review'] &&
+        isValidOptionalString(data.notes, 1500) &&
+        isValidChecklist(data.checklist) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data, userId, notificationId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'type', 'gameId', 'gameTitle', 'title', 'message', 'read', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'type', 'gameId', 'gameTitle',
+          'conversationId', 'senderId', 'senderUsername',
+          'title', 'message', 'sender', 'actionLabel', 'actionTarget',
+          'feedback', 'dedupeKey', 'read', 'createdAt'
+        ]) &&
+        data.id == notificationId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.type in [
+          'game_approved',
+          'game_rejected',
+          'changes_requested',
+          'game_under_review',
+          'new_message',
+          'moderation_warning'
+        ] &&
+        isValidId(data.gameId) &&
+        isValidString(data.gameTitle, 1, 80) &&
+        (!('conversationId' in data) || isValidOptionalString(data.conversationId, 128)) &&
+        (!('senderId' in data) || isValidOptionalString(data.senderId, 128)) &&
+        (!('senderUsername' in data) || isValidOptionalString(data.senderUsername, 40)) &&
+        isValidString(data.title, 1, 120) &&
+        isValidOptionalString(data.message, 2500) &&
+        (!('sender' in data) || data.sender == 'blip') &&
+        (!('actionLabel' in data) || isValidOptionalString(data.actionLabel, 40)) &&
+        (!('actionTarget' in data) || data.actionTarget in [
+          'view_game', 'view_submission', 'edit_game', 'open_conversation', 'none'
+        ]) &&
+        (!('feedback' in data) || isValidOptionalString(data.feedback, 1500)) &&
+        (!('dedupeKey' in data) || isValidOptionalString(data.dedupeKey, 128)) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidClip(data, clipId) {
+      return data.keys().hasAll([
+          'id', 'gameId', 'gameTitle', 'authorId', 'title', 'creatorHandle',
+          'creatorRole', 'platform', 'image', 'caption', 'likesCount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'gameId', 'gameTitle', 'authorId', 'title', 'creatorHandle',
+          'creatorRole', 'platform', 'image', 'videoUrl', 'caption', 'likesCount', 'createdAt'
+        ]) &&
+        data.id == clipId &&
+        isValidId(data.id) &&
+        isValidId(data.gameId) &&
+        isValidString(data.gameTitle, 1, 80) &&
+        isValidId(data.authorId) &&
+        isValidString(data.title, 1, 100) &&
+        isValidString(data.creatorHandle, 2, 30) &&
+        data.creatorRole in ['Player', 'Developer / Creator'] &&
+        data.platform in ['PC', 'Mobile', 'Cross-Platform'] &&
+        isValidImageString(data.image) &&
+        (!('videoUrl' in data) || (
+          data.videoUrl is string &&
+          data.videoUrl.size() <= 500 &&
+          (data.videoUrl.size() == 0 || data.videoUrl.matches('^https?://.+'))
+        )) &&
+        isValidOptionalString(data.caption, 400) &&
+        data.likesCount is int &&
+        data.likesCount >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSavedGame(data, userId, gameId) {
+      return data.keys().hasAll(['userId', 'gameId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'gameId', 'createdAt']) &&
+        data.userId == userId &&
+        data.gameId == gameId &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFollowedStudio(data, userId, studioId) {
+      return data.keys().hasAll(['userId', 'studioId', 'studioName', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'studioId', 'studioName', 'createdAt']) &&
+        data.userId == userId &&
+        data.studioId == studioId &&
+        isValidString(data.studioName, 1, 60) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidClipLike(data, userId, clipId) {
+      return data.keys().hasAll(['userId', 'clipId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'clipId', 'createdAt']) &&
+        data.userId == userId &&
+        data.clipId == clipId &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserBlock(data, userId, blockedUid) {
+      return data.keys().hasAll([
+          'blockerId', 'blockedUid', 'blockedUsername', 'blockedDisplayName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'blockerId', 'blockedUid', 'blockedUsername', 'blockedDisplayName', 'createdAt'
+        ]) &&
+        data.blockerId == userId &&
+        data.blockedUid == blockedUid &&
+        isValidId(data.blockerId) &&
+        isValidId(data.blockedUid) &&
+        data.blockerId != data.blockedUid &&
+        isValidOptionalString(data.blockedUsername, 40) &&
+        isValidOptionalString(data.blockedDisplayName, 60) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConversation(data, conversationId) {
+      return data.keys().hasAll([
+          'id', 'participantIds', 'participantAId', 'participantBId',
+          'participantAName', 'participantBName', 'participantAUsername', 'participantBUsername',
+          'participantAAvatarId', 'participantBAvatarId', 'participantAPhotoUrl', 'participantBPhotoUrl',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadCountA', 'unreadCountB', 'lastReadAtA', 'lastReadAtB',
+          'deletedByA', 'deletedByB', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'participantIds', 'participantAId', 'participantBId',
+          'participantAName', 'participantBName', 'participantAUsername', 'participantBUsername',
+          'participantAAvatarId', 'participantBAvatarId', 'participantAPhotoUrl', 'participantBPhotoUrl',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadCountA', 'unreadCountB', 'lastReadAtA', 'lastReadAtB',
+          'deletedByA', 'deletedByB', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == conversationId &&
+        isValidId(data.id) &&
+        data.participantIds is list &&
+        data.participantIds.size() == 2 &&
+        data.participantIds[0] is string &&
+        data.participantIds[1] is string &&
+        data.participantAId == data.participantIds[0] &&
+        data.participantBId == data.participantIds[1] &&
+        data.participantAId != data.participantBId &&
+        isValidId(data.participantAId) &&
+        isValidId(data.participantBId) &&
+        isValidOptionalString(data.participantAName, 60) &&
+        isValidOptionalString(data.participantBName, 60) &&
+        isValidOptionalString(data.participantAUsername, 40) &&
+        isValidOptionalString(data.participantBUsername, 40) &&
+        isValidOptionalString(data.participantAAvatarId, 40) &&
+        isValidOptionalString(data.participantBAvatarId, 40) &&
+        isValidImageString(data.participantAPhotoUrl) &&
+        isValidImageString(data.participantBPhotoUrl) &&
+        isValidOptionalString(data.lastMessageText, 240) &&
+        isValidOptionalString(data.lastMessageSenderId, 128) &&
+        data.lastMessageAt is timestamp &&
+        data.unreadCountA is int &&
+        data.unreadCountA >= 0 &&
+        data.unreadCountB is int &&
+        data.unreadCountB >= 0 &&
+        isValidOptionalString(data.lastReadAtA, 64) &&
+        isValidOptionalString(data.lastReadAtB, 64) &&
+        data.deletedByA is bool &&
+        data.deletedByB is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, conversationId, messageId) {
+      return data.keys().hasAll([
+          'id', 'conversationId', 'senderId', 'recipientId',
+          'text', 'status', 'moderationChecked', 'readAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'conversationId', 'senderId', 'recipientId',
+          'text', 'status', 'moderationChecked', 'readAt', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.conversationId == conversationId &&
+        isValidId(data.id) &&
+        isValidId(data.conversationId) &&
+        isValidId(data.senderId) &&
+        isValidId(data.recipientId) &&
+        data.senderId != data.recipientId &&
+        isValidString(data.text, 1, 1000) &&
+        data.status in ['sent', 'delivered', 'read'] &&
+        data.moderationChecked is bool &&
+        isValidOptionalString(data.readAt, 64) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidModerationEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'username', 'conversationId',
+          'category', 'severity', 'eventCode', 'actionTaken', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'username', 'conversationId',
+          'category', 'severity', 'eventCode', 'actionTaken', 'createdAt'
+        ]) &&
+        data.id == eventId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isValidOptionalString(data.username, 40) &&
+        isValidOptionalString(data.conversationId, 128) &&
+        data.category in ['profanity', 'insult', 'slur', 'harassment', 'threat', 'spam'] &&
+        data.severity in ['mild', 'severe'] &&
+        isValidString(data.eventCode, 1, 64) &&
+        data.actionTaken in ['blocked', 'rate_limited'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidModerationTerm(data, termId) {
+      return data.keys().hasAll([
+          'id', 'term', 'category', 'severity', 'matchMode',
+          'enabled', 'addedBy', 'addedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'term', 'category', 'severity', 'matchMode',
+          'enabled', 'addedBy', 'addedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == termId &&
+        isValidId(data.id) &&
+        isValidString(data.term, 2, 80) &&
+        data.category in ['profanity', 'insult', 'slur', 'harassment', 'threat', 'spam'] &&
+        data.severity in ['mild', 'severe'] &&
+        data.matchMode in ['word', 'phrase'] &&
+        data.enabled is bool &&
+        isValidId(data.addedBy) &&
+        isValidString(data.addedByName, 1, 60) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModerationReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'reporterId', 'reporterUsername', 'targetUserId', 'targetUsername',
+          'reportType', 'conversationId', 'messageId', 'reportedMessageText', 'reportedMessageSentAt',
+          'reason', 'details', 'status', 'assistantFlagged', 'assistantNotes',
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'actionTaken', 'resolutionNotes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'reporterId', 'reporterUsername', 'targetUserId', 'targetUsername',
+          'reportType', 'conversationId', 'messageId', 'reportedMessageText', 'reportedMessageSentAt',
+          'reason', 'details', 'status', 'assistantFlagged', 'assistantNotes',
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'actionTaken', 'resolutionNotes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == reportId &&
+        isValidId(data.id) &&
+        isValidId(data.reporterId) &&
+        isValidOptionalString(data.reporterUsername, 40) &&
+        isValidId(data.targetUserId) &&
+        data.reporterId != data.targetUserId &&
+        isValidOptionalString(data.targetUsername, 40) &&
+        data.reportType in ['message', 'user'] &&
+        isValidOptionalString(data.conversationId, 128) &&
+        isValidOptionalString(data.messageId, 128) &&
+        isValidOptionalString(data.reportedMessageText, 1000) &&
+        isValidOptionalString(data.reportedMessageSentAt, 64) &&
+        isValidString(data.reason, 2, 120) &&
+        isValidOptionalString(data.details, 1000) &&
+        data.status in ['open', 'reviewing', 'resolved', 'dismissed'] &&
+        data.assistantFlagged is bool &&
+        isValidOptionalString(data.assistantNotes, 1000) &&
+        isValidOptionalString(data.reviewedBy, 128) &&
+        isValidOptionalString(data.reviewedByName, 60) &&
+        isValidOptionalString(data.reviewedAt, 64) &&
+        data.actionTaken in ['', 'dismissed', 'warned', 'restricted_24h', 'restricted_7d', 'suspended', 'restored'] &&
+        isValidOptionalString(data.resolutionNotes, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Authorized Administrators Registry (Owner-managed + Verified Invite Acceptance) ----
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        (isSignedIn() && request.auth.uid == adminUid) ||
+        isActiveAdmin()
+      );
+      allow list: if isActiveAdmin();
+
+      allow create: if isValidId(adminUid) &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().createdAt == request.time &&
+        (
+          // Branch A: Owner directly grants admin access (only bootstrapped owners can grant 'owner')
+          (
+            canManageAdmins() &&
+            incoming().addedBy == request.auth.uid &&
+            (adminDocRole(incoming()) != 'owner' || isBootstrappedOwner())
+          ) ||
+          // Branch B: Verified invitee atomically accepts a valid, unexpired invitation
+          (
+            isVerified() &&
+            request.auth.uid == adminUid &&
+            ('inviteId' in incoming()) &&
+            isValidId(incoming().inviteId) &&
+            adminDocStatus(incoming()) == 'active' &&
+            exists(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'pending' &&
+            get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.email == authEmailLower() &&
+            get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.expiresAt > request.time &&
+            get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.role == adminDocRole(incoming()) &&
+            get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.invitedBy == incoming().addedBy &&
+            getAfter(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'accepted' &&
+            getAfter(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.acceptedBy == request.auth.uid
+          )
+        );
+
+      allow update: if canManageAdmins() &&
+        isValidId(adminUid) &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().uid == existing().uid &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        // Owner accounts are protected from demotion or suspension by non-bootstrapped admins
+        (adminDocRole(existing()) != 'owner' || isBootstrappedOwner()) &&
+        (adminDocRole(incoming()) != 'owner' || isBootstrappedOwner()) &&
+        // Admins cannot suspend/demote themselves
+        adminUid != request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'role', 'status', 'updatedAt']);
+
+      allow delete: if canManageAdmins() &&
+        isValidId(adminUid) &&
+        adminUid != request.auth.uid &&
+        // Owner accounts are protected from removal by non-bootstrapped admins
+        (adminDocRole(existing()) != 'owner' || isBootstrappedOwner());
+    }
+
+    // ---- Expiring Administrator Invitations ----
+    match /adminInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        canManageAdmins() ||
+        (isVerified() && resource.data.email == authEmailLower())
+      );
+
+      allow list: if canManageAdmins() || (
+        isVerified() && resource.data.email == authEmailLower()
+      );
+
+      allow create: if canManageAdmins() &&
+        isValidId(inviteId) &&
+        isValidAdminInvite(incoming(), inviteId) &&
+        incoming().status == 'pending' &&
+        incoming().acceptedBy == '' &&
+        incoming().invitedBy == request.auth.uid &&
+        incoming().expiresAt > request.time &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        // Only bootstrapped owners can invite new owners
+        (incoming().role != 'owner' || isBootstrappedOwner());
+
+      allow update: if isValidId(inviteId) &&
+        isValidAdminInvite(incoming(), inviteId) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().token == existing().token &&
+        incoming().invitedBy == existing().invitedBy &&
+        incoming().invitedByName == existing().invitedByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Branch A: Owner revokes or updates a pending invite
+          (
+            canManageAdmins() &&
+            existing().status == 'pending' &&
+            incoming().status in ['pending', 'revoked'] &&
+            incoming().acceptedBy == existing().acceptedBy &&
+            (incoming().role != 'owner' || isBootstrappedOwner()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'label', 'expiresAt', 'updatedAt'])
+          ) ||
+          // Branch B: Verified invitee atomically accepts unexpired pending invite
+          (
+            isVerified() &&
+            existing().email == authEmailLower() &&
+            existing().status == 'pending' &&
+            existing().expiresAt > request.time &&
+            incoming().status == 'accepted' &&
+            incoming().acceptedBy == request.auth.uid &&
+            incoming().role == existing().role &&
+            incoming().label == existing().label &&
+            incoming().expiresAt == existing().expiresAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.inviteId == inviteId &&
+            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == existing().role &&
+            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+          )
+        );
+
+      allow delete: if canManageAdmins() && isValidId(inviteId);
+    }
+
+    // ---- Immutable Admin Activity Audit Log ----
+    match /adminActivity/{activityId} {
+      allow get: if isValidId(activityId) && (
+        canManageAdmins() ||
+        (isActiveAdmin() && resource.data.targetType in ['game', 'report', 'user', 'dictionary']) ||
+        (isActiveAdmin() && resource.data.actorId == request.auth.uid)
+      );
+
+      allow list: if canManageAdmins() || (
+        isActiveAdmin() && resource.data.targetType in ['game', 'report', 'user', 'dictionary']
+      ) || (
+        isActiveAdmin() && resource.data.actorId == request.auth.uid
+      );
+
+      allow create: if isValidId(activityId) &&
+        isValidAdminActivity(incoming(), activityId) &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          isActiveAdmin() ||
+          (
+            isVerified() &&
+            incoming().action == 'invite_accepted' &&
+            incoming().targetType == 'invite' &&
+            incoming().actorRole == 'invitee' &&
+            existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ---- Users (Public-safe profile, zero PII) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isActiveAdmin() || (isVerified() && resource.data.uid is string);
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        (!('accountStatus' in incoming()) || incoming().accountStatus == 'active') &&
+        (!('warningCount' in incoming()) || incoming().warningCount == 0) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Branch A: Profile owner updates their own safe fields & messaging preferences
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'displayName', 'bio', 'avatarId', 'photoUrl',
+              'primaryDevice', 'interests', 'roles', 'mascotWelcomeSeen',
+              'dmNotificationsEnabled', 'completedAt', 'updatedAt'
+            ])
+          ) ||
+          // Branch B: Owner or Game Moderator enforces account safety status / warning count
+          (
+            canDecideGames() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountStatus', 'messagingRestrictedUntil', 'warningCount',
+              'moderationNotes', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Owner-only Saved Games shelf
+      match /savedGames/{gameId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(gameId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(gameId) &&
+          isOwner(userId) &&
+          isValidSavedGame(incoming(), userId, gameId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/games/$(gameId)) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.verificationStatus == 'approved';
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(gameId) && isOwner(userId);
+      }
+
+      // Owner-only Followed Studios
+      match /followedStudios/{studioId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(studioId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(studioId) &&
+          isOwner(userId) &&
+          isValidFollowedStudio(incoming(), userId, studioId) &&
+          incoming().createdAt == request.time;
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(studioId) && isOwner(userId);
+      }
+
+      // Directional User Block List
+      match /blocks/{blockedUid} {
+        allow get: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(blockedUid) &&
+          (isOwner(userId) || request.auth.uid == blockedUid);
+        allow list: if isOwner(userId) && resource.data.blockerId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(blockedUid) &&
+          isOwner(userId) &&
+          isValidUserBlock(incoming(), userId, blockedUid) &&
+          incoming().createdAt == request.time;
+
+        allow delete: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(blockedUid) &&
+          isOwner(userId);
+      }
+
+      // Recipient Blip Notifications (reviews, direct messages, moderation warnings)
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming(), userId, notificationId) &&
+          incoming().read == false &&
+          incoming().createdAt == request.time &&
+          (
+            // Branch A: Game review notification by Owner / Game Moderator
+            (
+              canDecideGames() &&
+              incoming().type in ['game_approved', 'game_rejected', 'changes_requested', 'game_under_review'] &&
+              exists(/databases/$(database)/documents/games/$(incoming().gameId)) &&
+              get(/databases/$(database)/documents/games/$(incoming().gameId)).data.ownerId == userId
+            ) ||
+            // Branch B: Moderation warning/restriction notice by Owner / Game Moderator
+            (
+              canDecideGames() &&
+              incoming().type == 'moderation_warning'
+            ) ||
+            // Branch C: New DM notification from verified conversation participant (not blocked)
+            (
+              isVerified() &&
+              incoming().type == 'new_message' &&
+              ('senderId' in incoming()) &&
+              incoming().senderId == request.auth.uid &&
+              ('conversationId' in incoming()) &&
+              isValidId(incoming().conversationId) &&
+              userId != request.auth.uid &&
+              !isBlockedEitherWay(request.auth.uid, userId) &&
+              exists(/databases/$(database)/documents/conversations/$(incoming().conversationId)) &&
+              (request.auth.uid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantIds) &&
+              (userId in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantIds)
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isOwner(userId) &&
+          isValidNotification(incoming(), userId, notificationId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().type == existing().type &&
+          incoming().gameId == existing().gameId &&
+          incoming().gameTitle == existing().gameTitle &&
+          incoming().title == existing().title &&
+          incoming().message == existing().message &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+        allow delete: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isOwner(userId);
+      }
+    }
+
+    // ---- Private 1:1 Direct Messaging Conversations ----
+    match /conversations/{conversationId} {
+      allow get: if isVerified() &&
+        isValidId(conversationId) &&
+        (request.auth.uid == resource.data.participantAId ||
+          request.auth.uid == resource.data.participantBId);
+
+      allow list: if isVerified() &&
+        (request.auth.uid in resource.data.participantIds);
+
+      allow create: if isVerified() &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming(), conversationId) &&
+        (request.auth.uid in incoming().participantIds) &&
+        isMessagingAllowed(request.auth.uid) &&
+        !isBlockedEitherWay(incoming().participantAId, incoming().participantBId) &&
+        incoming().unreadCountA == 0 &&
+        incoming().unreadCountB == 0 &&
+        incoming().deletedByA == false &&
+        incoming().deletedByB == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming(), conversationId) &&
+        (request.auth.uid in existing().participantIds) &&
+        incoming().id == existing().id &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().participantAId == existing().participantAId &&
+        incoming().participantBId == existing().participantBId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Branch A: Sending a new message (enforces blocks + account restriction status)
+          (
+            isMessagingAllowed(request.auth.uid) &&
+            !isBlockedEitherWay(existing().participantAId, existing().participantBId) &&
+            incoming().lastMessageSenderId == request.auth.uid &&
+            incoming().lastMessageAt == request.time &&
+            (
+              (
+                request.auth.uid == existing().participantAId &&
+                incoming().unreadCountA == existing().unreadCountA &&
+                incoming().unreadCountB == existing().unreadCountB + 1 &&
+                incoming().deletedByB == false
+              ) ||
+              (
+                request.auth.uid == existing().participantBId &&
+                incoming().unreadCountB == existing().unreadCountB &&
+                incoming().unreadCountA == existing().unreadCountA + 1 &&
+                incoming().deletedByA == false
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+              'unreadCountA', 'unreadCountB', 'deletedByA', 'deletedByB',
+              'participantAName', 'participantBName', 'participantAUsername', 'participantBUsername',
+              'participantAAvatarId', 'participantBAvatarId', 'participantAPhotoUrl', 'participantBPhotoUrl',
+              'updatedAt'
+            ])
+          ) ||
+          // Branch B: Participant marks conversation read
+          (
+            (
+              request.auth.uid == existing().participantAId &&
+              incoming().unreadCountA == 0 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['unreadCountA', 'lastReadAtA', 'updatedAt'])
+            ) ||
+            (
+              request.auth.uid == existing().participantBId &&
+              incoming().unreadCountB == 0 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['unreadCountB', 'lastReadAtB', 'updatedAt'])
+            )
+          ) ||
+          // Branch C: Participant deletes/hides conversation from their own inbox
+          (
+            (
+              request.auth.uid == existing().participantAId &&
+              incoming().deletedByA == true &&
+              incoming().unreadCountA == 0 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['deletedByA', 'unreadCountA', 'updatedAt'])
+            ) ||
+            (
+              request.auth.uid == existing().participantBId &&
+              incoming().deletedByB == true &&
+              incoming().unreadCountB == 0 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['deletedByB', 'unreadCountB', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(conversationId) &&
+        (request.auth.uid in existing().participantIds);
+
+      // Messages subcollection (Master Gate checks parent conversation)
+      match /messages/{messageId} {
+        allow get: if isVerified() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds);
+
+        allow list: if isVerified() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds);
+
+        allow create: if isVerified() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming(), conversationId, messageId) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().moderationChecked == true &&
+          incoming().status in ['sent', 'delivered'] &&
+          incoming().readAt == '' &&
+          incoming().createdAt == request.time &&
+          isMessagingAllowed(request.auth.uid) &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) &&
+          (incoming().recipientId in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) &&
+          !isBlockedEitherWay(incoming().senderId, incoming().recipientId);
+
+        allow update: if isVerified() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming(), conversationId, messageId) &&
+          existing().recipientId == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().conversationId == existing().conversationId &&
+          incoming().senderId == existing().senderId &&
+          incoming().recipientId == existing().recipientId &&
+          incoming().text == existing().text &&
+          incoming().moderationChecked == existing().moderationChecked &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().status == 'read' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'readAt']);
+
+        allow delete: if isVerified() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          (existing().senderId == request.auth.uid || canDecideGames());
+      }
+    }
+
+    // ---- Immutable Moderation Events Log (Admin-only read) ----
+    match /moderationEvents/{eventId} {
+      allow get: if isValidId(eventId) && isActiveAdmin();
+      allow list: if isActiveAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(eventId) &&
+        isValidModerationEvent(incoming(), eventId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ---- Configurable Moderation Dictionary (Admin-only — NEVER readable by ordinary users) ----
+    match /moderationDictionary/{termId} {
+      allow get: if isValidId(termId) && isActiveAdmin();
+      allow list: if isActiveAdmin();
+
+      allow create: if canDecideGames() &&
+        isValidId(termId) &&
+        isValidModerationTerm(incoming(), termId) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if canDecideGames() &&
+        isValidId(termId) &&
+        isValidModerationTerm(incoming(), termId) &&
+        incoming().id == existing().id &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'term', 'category', 'severity', 'matchMode', 'enabled', 'updatedAt'
+        ]);
+
+      allow delete: if canDecideGames() && isValidId(termId);
+    }
+
+    // ---- Safety & Message Reports Queue ----
+    match /moderationReports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        isActiveAdmin() ||
+        (isVerified() && resource.data.reporterId == request.auth.uid)
+      );
+
+      allow list: if isActiveAdmin() || (
+        isVerified() && resource.data.reporterId == request.auth.uid
+      );
+
+      allow create: if isVerified() &&
+        isValidId(reportId) &&
+        isValidModerationReport(incoming(), reportId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().assistantFlagged == false &&
+        incoming().assistantNotes == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().reviewedByName == '' &&
+        incoming().reviewedAt == '' &&
+        incoming().actionTaken == '' &&
+        incoming().resolutionNotes == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(reportId) &&
+        isValidModerationReport(incoming(), reportId) &&
+        incoming().id == existing().id &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().targetUserId == existing().targetUserId &&
+        incoming().reportType == existing().reportType &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().messageId == existing().messageId &&
+        incoming().reportedMessageText == existing().reportedMessageText &&
+        incoming().reason == existing().reason &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Owner / Game Moderator can review, resolve, dismiss, and record enforcement actions
+          (
+            canDecideGames() &&
+            incoming().reviewedBy == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assistantFlagged', 'assistantNotes',
+              'reviewedBy', 'reviewedByName', 'reviewedAt',
+              'actionTaken', 'resolutionNotes', 'updatedAt'
+            ])
+          ) ||
+          // Review Assistant can ONLY inspect, flag, and add internal notes
+          (
+            canReviewGames() &&
+            incoming().status == existing().status &&
+            incoming().reviewedBy == existing().reviewedBy &&
+            incoming().reviewedByName == existing().reviewedByName &&
+            incoming().reviewedAt == existing().reviewedAt &&
+            incoming().actionTaken == existing().actionTaken &&
+            incoming().resolutionNotes == existing().resolutionNotes &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'assistantFlagged', 'assistantNotes', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ---- Indie Games & Verification Workflow ----
+    match /games/{gameId} {
+      allow get: if isValidId(gameId) && (
+        resource.data.verificationStatus == 'approved' ||
+        isActiveAdmin() ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid)
+      );
+
+      allow list: if resource.data.verificationStatus == 'approved' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isActiveAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(gameId) &&
+        isValidGame(incoming(), gameId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().commentsCount == 0 &&
+        incoming().likesCount == 0 &&
+        incoming().verificationStatus in ['draft', 'pending'] &&
+        incoming().reviewedAt == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().reviewedByName == '' &&
+        incoming().reviewNotes == '' &&
+        incoming().checklist.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isDeveloper(request.auth.uid);
+
+      allow update: if isVerified() &&
+        isValidId(gameId) &&
+        isValidGame(incoming(), gameId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Creator updates their listing (can ONLY set draft or pending, never approve!)
+          (
+            existing().ownerId == request.auth.uid &&
+            isDeveloper(request.auth.uid) &&
+            incoming().verificationStatus in ['draft', 'pending'] &&
+            incoming().commentsCount == existing().commentsCount &&
+            incoming().likesCount == existing().likesCount &&
+            incoming().reviewedAt == existing().reviewedAt &&
+            incoming().reviewedBy == existing().reviewedBy &&
+            incoming().reviewedByName == existing().reviewedByName &&
+            incoming().reviewNotes == existing().reviewNotes &&
+            incoming().checklist == existing().checklist &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerUsername', 'title', 'studio', 'studioLocation', 'genre',
+              'platform', 'platformDetail', 'releaseWindow', 'stage', 'version',
+              'coverImage', 'coverAlt', 'tagline', 'description',
+              'installInstructions', 'systemRequirements', 'importantNotes',
+              'screenshots', 'links', 'verificationStatus', 'submittedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Owner or Game Moderator performs verification decision (no self-approval!)
+          (
+            canDecideGames() &&
+            (existing().ownerId != request.auth.uid || isBootstrappedOwner()) &&
+            incoming().commentsCount == existing().commentsCount &&
+            incoming().likesCount == existing().likesCount &&
+            incoming().reviewedBy == request.auth.uid &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus', 'reviewedAt', 'reviewedBy',
+              'reviewedByName', 'reviewNotes', 'checklist',
+              'flagged', 'flagReason', 'internalNotes', 'updatedAt'
+            ])
+          ) ||
+          // Action 2b: Review Assistant inspects, checks items, adds internal notes, flags, or recommends (CANNOT approve/reject!)
+          (
+            canReviewGames() &&
+            existing().ownerId != request.auth.uid &&
+            incoming().commentsCount == existing().commentsCount &&
+            incoming().likesCount == existing().likesCount &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().reviewedAt == existing().reviewedAt &&
+            incoming().reviewedBy == existing().reviewedBy &&
+            incoming().reviewedByName == existing().reviewedByName &&
+            incoming().reviewNotes == existing().reviewNotes &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'checklist', 'flagged', 'flagReason', 'internalNotes',
+              'recommendation', 'recommendedBy', 'recommendedByName',
+              'recommendedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Sync commentsCount (+1 / -1) on approved games (or by owner/admin)
+          (
+            hasProfile(request.auth.uid) &&
+            (existing().verificationStatus == 'approved' ||
+              existing().ownerId == request.auth.uid ||
+              isActiveAdmin()) &&
+            incoming().updatedAt == request.time &&
+            (incoming().commentsCount == existing().commentsCount + 1 ||
+              incoming().commentsCount == existing().commentsCount - 1) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+          ) ||
+          // Action 4: Atomic Game Like (+1) verified via existsAfter
+          (
+            existing().verificationStatus == 'approved' &&
+            incoming().likesCount == existing().likesCount + 1 &&
+            !exists(/databases/$(database)/documents/games/$(gameId)/likes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/games/$(gameId)/likes/$(request.auth.uid)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          ) ||
+          // Action 5: Atomic Game Unlike (-1) verified via !existsAfter
+          (
+            existing().verificationStatus == 'approved' &&
+            incoming().likesCount == existing().likesCount - 1 &&
+            exists(/databases/$(database)/documents/games/$(gameId)/likes/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/games/$(gameId)/likes/$(request.auth.uid)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(gameId) &&
+        (existing().ownerId == request.auth.uid || canManageAdmins());
+
+      // Per-user Game Like marker
+      match /likes/{userId} {
+        allow get: if isOwner(userId) && isValidId(gameId) && isValidId(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(gameId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidGameLike(incoming(), userId, gameId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/games/$(gameId)) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.verificationStatus == 'approved' &&
+          getAfter(/databases/$(database)/documents/games/$(gameId)).data.likesCount ==
+            get(/databases/$(database)/documents/games/$(gameId)).data.likesCount + 1;
+
+        allow delete: if isVerified() &&
+          isValidId(gameId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          getAfter(/databases/$(database)/documents/games/$(gameId)).data.likesCount ==
+            get(/databases/$(database)/documents/games/$(gameId)).data.likesCount - 1;
+      }
+
+      // Comments Subcollection
+      match /comments/{commentId} {
+        allow get: if isValidId(gameId) && isValidId(commentId);
+        allow list: if resource.data.gameId == gameId;
+
+        allow create: if isVerified() &&
+          isValidId(gameId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming(), gameId, commentId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          hasProfile(request.auth.uid) &&
+          exists(/databases/$(database)/documents/games/$(gameId)) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.verificationStatus == 'approved' &&
+          getAfter(/databases/$(database)/documents/games/$(gameId)).data.commentsCount ==
+            get(/databases/$(database)/documents/games/$(gameId)).data.commentsCount + 1;
+
+        allow delete: if isVerified() &&
+          isValidId(gameId) &&
+          isValidId(commentId) &&
+          (
+            existing().authorId == request.auth.uid ||
+            canDecideGames() ||
+            get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid
+          );
+      }
+    }
+
+    // ---- Immutable Admin Review History Audit Log ----
+    match /reviewHistory/{historyId} {
+      allow get: if isValidId(historyId) && (
+        isActiveAdmin() ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid)
+      );
+      allow list: if isActiveAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if canDecideGames() &&
+        isValidId(historyId) &&
+        isValidReviewHistory(incoming(), historyId) &&
+        incoming().adminId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/games/$(incoming().gameId));
+
+      allow update, delete: if false;
+    }
+
+    // ---- Gameplay Clips / Moments ----
+    match /clips/{clipId} {
+      allow get: if isValidId(clipId);
+      allow list: if true;
+
+      allow create: if isVerified() &&
+        isValidId(clipId) &&
+        isValidClip(incoming(), clipId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().createdAt == request.time &&
+        hasProfile(request.auth.uid) &&
+        (
+          incoming().gameId == 'community' ||
+          (
+            exists(/databases/$(database)/documents/games/$(incoming().gameId)) &&
+            get(/databases/$(database)/documents/games/$(incoming().gameId)).data.verificationStatus == 'approved'
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(clipId) &&
+        isValidClip(incoming(), clipId) &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().gameId == existing().gameId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Atomic like (+1) verified via existsAfter
+          (
+            incoming().likesCount == existing().likesCount + 1 &&
+            !exists(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          ) ||
+          // Action 2: Atomic unlike (-1) verified via !existsAfter
+          (
+            incoming().likesCount == existing().likesCount - 1 &&
+            exists(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(clipId) &&
+        (existing().authorId == request.auth.uid || canDecideGames());
+
+      // Per-user Like marker
+      match /likes/{userId} {
+        allow get: if isOwner(userId) && isValidId(clipId) && isValidId(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(clipId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidClipLike(incoming(), userId, clipId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/clips/$(clipId)) &&
+          getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount ==
+            get(/databases/$(database)/documents/clips/$(clipId)).data.likesCount + 1;
+
+        allow delete: if isVerified() &&
+          isValidId(clipId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount ==
+            get(/databases/$(database)/documents/clips/$(clipId)).data.likesCount - 1;
+      }
+    }
+  }
+}

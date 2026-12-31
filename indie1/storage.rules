@@ -1,0 +1,43 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Direct game/app builds uploaded by verified Developer / Creator owners
+    match /game-builds/{ownerUid}/{fileName} {
+      // Public read for approved game downloads (links use unguessable Firebase download tokens)
+      allow read: if true;
+
+      // Only the verified account owner can upload/replace builds under their own UID folder (max 250 MB)
+      allow create, update: if request.auth != null
+        && request.auth.uid == ownerUid
+        && request.auth.token.email_verified == true
+        && request.resource.size > 0
+        && request.resource.size <= 250 * 1024 * 1024;
+
+      // Only the owner can delete their uploaded build files
+      allow delete: if request.auth != null
+        && request.auth.uid == ownerUid
+        && request.auth.token.email_verified == true;
+    }
+
+    // Gameplay video clips uploaded directly by verified Indie members (max 100 MB)
+    match /game-clips/{ownerUid}/{fileName} {
+      allow read: if true;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == ownerUid
+        && request.auth.token.email_verified == true
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType.matches('video/.*');
+
+      allow delete: if request.auth != null
+        && request.auth.uid == ownerUid
+        && request.auth.token.email_verified == true;
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
